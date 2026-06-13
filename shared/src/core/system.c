@@ -16,6 +16,10 @@ static void systick_setup(void) {
 void sys_tick_handler(void) {
     ticks++;
 
+    /* Trigger PendSV to perform a context switch.
+     * PendSV is lowest priority, so it runs after SysTick returns.
+     * This makes the scheduler preemptive — every 1ms we switch tasks. */
+    SCB_ICSR |= SCB_ICSR_PENDSVSET;
 }
 
 uint64_t system_get_ticks(void) {
