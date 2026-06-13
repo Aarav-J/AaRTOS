@@ -50,6 +50,39 @@ static void ready_list_add(tcb_t *tcb) {
 }
 
 /* ==========================================================================
+ * Scheduler — round-robin
+ * ========================================================================== */
+
+static tcb_t *scheduler(void) {
+    if (ready_head == NULL) return NULL;
+    if (current_task != NULL) {
+        tcb_t *next = current_task->next;
+        if (next != NULL) return next;
+    }
+    return ready_head;
+}
+
+/* ==========================================================================
+ * Functions called from PendSV assembly
+ * ========================================================================== */
+
+void save_context(uint32_t *psp) {
+    if (current_task != NULL) {
+        current_task->sp = psp;
+    }
+}
+
+tcb_t *get_next_task(void) {
+    return scheduler();
+}
+
+uint32_t *load_context(tcb_t *next_task) {
+    current_task = next_task;
+    if (next_task) next_task->state = TASK_RUNNING;
+    return next_task ? next_task->sp : NULL;
+}
+
+/* ==========================================================================
  * Task creation
  * ========================================================================== */
 
@@ -146,5 +179,49 @@ void os_kernel_init(void) {
     current_task = NULL;
     ready_head = NULL;
     println("Kernel initialized.");
+}
+
+void os_kernel_start(void) {
+    if (ready_head == NULL) {
+        println("ERROR: No tasks to run!");
+        return;
+    }
+
+    println("Starting kernel...");
+
+    /* Pick the first task before enabling any interrupts */
+    tcb_t *first_task = scheduler();
+    if (first_task == NULL) {
+        println("ERROR: Scheduler returned NULL!");
+        return;
+    }
+
+    print("First task: '");
+    print(first_task->name);
+    println("'");
+
+    current_task = first_task;
+    first_task->state = TASK_RUNNING;
+
+    /* Set PSP to the first task's stack before starting Thread mode. */
+    __asm volatile("MSR PSP, %0" : : "r" (first_task->sp));
+
+    /* PendSV lowest priority */
+    SCB_SHPR(SCB_SHPR_PRI_14_PENDSV) = 0xFF;
+    /* SysTick higher than PendSV */
+    SCB_SHPR(SCB_SHPR_PRI_15_SYSTICK) = 0x40;
+
+    /* Do NOT enable SysTick here.
+     * If SysTick fires before SVC starts the first task, PendSV will save
+     * the main() context onto the first task's stack and corrupt it.
+     * SysTick is enabled inside sv_call_handler after the first task context
+     * is installed. */
+
+    /* Trigger SVC #0. The SVC handler (in context_switch.S) loads
+     * the first task's stack frame, enables SysTick, and returns to it. */
+    __asm volatile("SVC #0");
+
+    /* Never reached */
+    while (1) { }
 }
 

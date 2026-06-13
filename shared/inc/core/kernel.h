@@ -35,6 +35,13 @@ typedef struct tcb {
 
 /* ── Kernel API ── */
 void        os_kernel_init(void);
+void        os_kernel_start(void);
 tcb_t*      os_task_create(const char *name, void (*entry)(void *), void *arg);
+void        os_delay(uint64_t ms);
+
+/* ── Functions called from PendSV assembly ── */
+void        save_context(uint32_t *psp);
+tcb_t*      get_next_task(void);
+uint32_t*   load_context(tcb_t *next_task);
 
 #endif /* INC_KERNEL_H */
