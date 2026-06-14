@@ -33,6 +33,16 @@ typedef struct tcb {
     char name[12];              /* Task name for debugging */
 } tcb_t;
 
+/* ── Simple spinlock mutex (for now) ── */
+typedef struct {
+    volatile bool locked;
+} mutex_t;
+
+#define MUTEX_INIT { .locked = false }
+
+void mutex_lock(mutex_t *m);
+void mutex_unlock(mutex_t *m);
+
 /* ── Kernel API ── */
 void        os_kernel_init(void);
 void        os_kernel_start(void);

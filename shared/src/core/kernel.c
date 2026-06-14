@@ -225,3 +225,26 @@ void os_kernel_start(void) {
     while (1) { }
 }
 
+/* ==========================================================================
+ * Simple spinlock mutex
+ * ========================================================================== */
+
+void mutex_lock(mutex_t *m) {
+    while (1) {
+        __asm volatile("cpsid i" : : : "memory");
+        if (!m->locked) {
+            m->locked = true;
+            __asm volatile("cpsie i" : : : "memory");
+            return;
+        }
+        __asm volatile("cpsie i" : : : "memory");
+        __asm volatile("nop");
+    }
+}
+
+void mutex_unlock(mutex_t *m) {
+    __asm volatile("cpsid i" : : : "memory");
+    m->locked = false;
+    __asm volatile("cpsie i" : : : "memory");
+}
+
