@@ -166,6 +166,29 @@ tcb_t *os_task_create(const char *name, void (*entry)(void *), void *arg) {
 }
 
 /* ==========================================================================
+ * Simple spinlock mutex
+ * ========================================================================== */
+
+void mutex_lock(mutex_t *m) {
+    while (1) {
+        __asm volatile("cpsid i" : : : "memory");
+        if (!m->locked) {
+            m->locked = true;
+            __asm volatile("cpsie i" : : : "memory");
+            return;
+        }
+        __asm volatile("cpsie i" : : : "memory");
+        __asm volatile("nop");
+    }
+}
+
+void mutex_unlock(mutex_t *m) {
+    __asm volatile("cpsid i" : : : "memory");
+    m->locked = false;
+    __asm volatile("cpsie i" : : : "memory");
+}
+
+/* ==========================================================================
  * Kernel init / start
  * ========================================================================== */
 
@@ -226,25 +249,10 @@ void os_kernel_start(void) {
 }
 
 /* ==========================================================================
- * Simple spinlock mutex
+ * os_delay — Busy-wait for now (full implementation in Step 6)
  * ========================================================================== */
 
-void mutex_lock(mutex_t *m) {
-    while (1) {
-        __asm volatile("cpsid i" : : : "memory");
-        if (!m->locked) {
-            m->locked = true;
-            __asm volatile("cpsie i" : : : "memory");
-            return;
-        }
-        __asm volatile("cpsie i" : : : "memory");
-        __asm volatile("nop");
-    }
+void os_delay(uint64_t ms) {
+    uint64_t target = ticks + ms;
+    while (ticks < target) { }
 }
-
-void mutex_unlock(mutex_t *m) {
-    __asm volatile("cpsid i" : : : "memory");
-    m->locked = false;
-    __asm volatile("cpsie i" : : : "memory");
-}
-
