@@ -79,6 +79,14 @@ pend_sv_handler:
 .type sv_call_handler,%function
 .thumb_func
 sv_call_handler:
+    /* Enable SysTick only now, while we're still inside SVC.
+     * This avoids a startup race where SysTick/PendSV fires before the first
+     * task has started and corrupts its initial stack frame with main()'s
+     * context. SysTick cannot preempt SVC here because SVC has higher priority. */
+    push {lr}
+    bl systick_start
+    pop {lr}
+
     /* current_task was set by os_kernel_start() before SVC was called.
      * Load its SP (first field in TCB struct). */
     ldr r0, =current_task
