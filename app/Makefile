@@ -42,7 +42,7 @@ PREFIX		?= arm-none-eabi-
 
 CC		:= $(PREFIX)gcc
 CXX		:= $(PREFIX)g++
-LD		:= $(PREFIX)gcc
+LD		:= $(PREFIX)g++
 AR		:= $(PREFIX)ar
 AS		:= $(PREFIX)as
 OBJCOPY		:= $(PREFIX)objcopy
@@ -52,6 +52,7 @@ STFLASH		= $(shell which st-flash)
 OPT		:= -Os
 DEBUG		:= -ggdb3
 CSTD		?= -std=c99
+CXXSTD		?= -std=c++17
 
 
 ###############################################################################
@@ -60,12 +61,10 @@ CSTD		?= -std=c99
 OBJS		+= $(SRC_DIR)/$(BINARY).o
 OBJS		+= $(SRC_DIR)/bootloader.o
 OBJS		+= $(SRC_DIR)/timer.o
-# OBJS		+= $(SRC_DIR)/info.o
 OBJS		+= $(SHARED_SRC_DIR)/core/system.o
-OBJS		+= $(SHARED_SRC_DIR)/core/uart.o
-OBJS		+= $(SHARED_SRC_DIR)/core/ring-buffer.o
+OBJS		+= $(SHARED_SRC_DIR)/core/Uart.o
 OBJS		+= $(SHARED_SRC_DIR)/core/print.o
-OBJS		+= $(SHARED_SRC_DIR)/core/kernel.o
+OBJS		+= $(SHARED_SRC_DIR)/core/Kernel.o
 OBJS		+= $(SHARED_SRC_DIR)/core/context_switch.o
 
 ###############################################################################
@@ -82,8 +81,9 @@ TGT_CFLAGS	+= -fno-common -ffunction-sections -fdata-sections
 
 TGT_CXXFLAGS	+= $(OPT) $(CXXSTD) $(DEBUG)
 TGT_CXXFLAGS	+= $(ARCH_FLAGS)
-TGT_CXXFLAGS	+= -Wextra -Wshadow -Wredundant-decls  -Weffc++
+TGT_CXXFLAGS	+= -Wextra -Wshadow -Wredundant-decls
 TGT_CXXFLAGS	+= -fno-common -ffunction-sections -fdata-sections
+TGT_CXXFLAGS	+= -fno-exceptions -fno-rtti
 
 ###############################################################################
 # C & C++ preprocessor common flags

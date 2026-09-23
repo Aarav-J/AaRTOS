@@ -5,6 +5,10 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Maximum number of tasks the RTOS can manage */
 #define MAX_TASKS       8
 
@@ -33,16 +37,6 @@ typedef struct tcb {
     char name[12];              /* Task name for debugging */
 } tcb_t;
 
-/* ── Simple spinlock mutex (for now) ── */
-typedef struct {
-    volatile bool locked;
-} mutex_t;
-
-#define MUTEX_INIT { .locked = false }
-
-void mutex_lock(mutex_t *m);
-void mutex_unlock(mutex_t *m);
-
 /* ── Kernel API ── */
 void        os_kernel_init(void);
 void        os_kernel_start(void);
@@ -53,5 +47,9 @@ void        os_delay(uint64_t ms);
 void        save_context(uint32_t *psp);
 tcb_t*      get_next_task(void);
 uint32_t*   load_context(tcb_t *next_task);
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif
 
 #endif /* INC_KERNEL_H */
