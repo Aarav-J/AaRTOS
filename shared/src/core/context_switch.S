@@ -26,22 +26,22 @@ pend_sv_handler:
     stmdb r0!, {r4-r11, lr}  /* Push r4-r11 + EXC_RETURN onto PSP, r0 = new PSP */
 
     /* Save the updated PSP into current_task->sp */
-    push {lr}
+    push {r3, lr}
     bl save_context          /* save_context(psp) where psp is in r0 (set by stmdb) */
-    pop {lr}
+    pop {r3, lr}
 
     /* Get the next task to run */
-    push {lr}
+    push {r3, lr}
     bl get_next_task         /* returns next_task TCB pointer in r0 */
-    pop {lr}
+    pop {r3, lr}
 
     /* If NULL, restore the old task */
     cbz r0, .Lrestore
 
     /* Load the new task's context — returns the new PSP */
-    push {lr}
+    push {r3, lr}
     bl load_context          /* r0 = next_task, returns new PSP in r0 */
-    pop {lr}
+    pop {r3, lr}
 
     /* r0 now contains the new PSP value */
     /* Restore r4-r11 and EXC_RETURN from the new task's stack */
@@ -69,9 +69,9 @@ sv_call_handler:
      * This avoids a startup race where SysTick/PendSV fires before the first
      * task has started and corrupts its initial stack frame with main()'s
      * context. SysTick cannot preempt SVC here because SVC has higher priority. */
-    push {lr}
+    push {r3, lr}
     bl systick_start
-    pop {lr}
+    pop {r3, lr}
 
     /* current_task was set by os_kernel_start() before SVC was called.
      * Load its SP (first field in TCB struct). */
