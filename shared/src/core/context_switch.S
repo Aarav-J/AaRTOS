@@ -25,6 +25,9 @@ pend_sv_handler:
     mrs r0, psp              /* r0 = current task's PSP (points to exception frame) */
     stmdb r0!, {r4-r11, lr}  /* Push r4-r11 + EXC_RETURN onto PSP, r0 = new PSP */
 
+    tst lr, #0x10 // check to see if bit 4 is set
+    it eq // bit 4 is clear (decides if there is an extended FP frame)
+    vstmdbeq r0!, {s16-s31} // only if bit 4 is clear then store the fp frame
     /* Save the updated PSP into current_task->sp */
     push {r3, lr}
     bl save_context          /* save_context(psp) where psp is in r0 (set by stmdb) */
@@ -46,6 +49,11 @@ pend_sv_handler:
     /* r0 now contains the new PSP value */
     /* Restore r4-r11 and EXC_RETURN from the new task's stack */
     ldmia r0!, {r4-r11, lr}  /* Pop r4-r11 + EXC_RETURN from PSP, r0 = updated PSP */
+    // same pattern as the store but instead its load
+    tst lr, #0x10
+    it eq
+    vldmiaeq r0!, {s16-s31}
+
     msr psp, r0              /* PSP = new task's stack (pointing past saved regs) */
 
 .Lrestore:
