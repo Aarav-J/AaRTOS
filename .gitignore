@@ -13,3 +13,5 @@ generated.*.ld
 .DS_Store
 node_modules/
 PLAN.md
+.zed/
+.vscode/
