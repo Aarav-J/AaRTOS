@@ -1,7 +1,8 @@
 #include "core/system.h"
+#include "core/kernel.h"
 #include <libopencm3/cm3/scb.h>
 
-volatile uint64_t ticks = 0; // Probelm wiht this is 64 bit increments is not atomic and it can be interrupted by the systick interrupt. 
+volatile uint64_t ticks = 0; // Probelm wiht this is 64 bit increments is not atomic and it can be interrupted by the systick interrupt.
 
 static void rcc_setup(void) {
     // RCC setup - reset and control clock confiuration
@@ -9,20 +10,19 @@ static void rcc_setup(void) {
 }
 
 static void systick_setup(void) {
-    // systick is a 24-bit down counter that generates an interrupt when it reaches zero. 
+    // systick is a 24-bit down counter that generates an interrupt when it reaches zero.
     systick_set_frequency(SYSTICK_FREQ, CPU_FREQ); // 1000, 84MHZ -> 1ms period
     systick_counter_enable(); // Starts counting down immediately after this is run
 }
 
 void sys_tick_handler(void) {
-    ticks++;
+    systick_helper();
 
-    /* Trigger PendSV to perform a context switch.
-     * PendSV is lowest priority, so it runs after SysTick returns.
-     * This makes the scheduler preemptive — every 1ms we switch tasks. */
-    // Set bit 28 of the ICSR register this pends PendSV, it doesn't fire immediately but it queues and it only runs 
-    // after the current handler runs and the pipeline checks fo exceptions. Lowest priority exception. 
-    SCB_ICSR |= SCB_ICSR_PENDSVSET;
+    // Set bit 28 of the ICSR register this pends PendSV, it doesn't fire immediately but it queues and it only runs
+    // after the current handler runs and the pipeline checks fo exceptions. Lowest priority exception.
+    SCB_ICSR = SCB_ICSR_PENDSVSET;
+
+
 }
 
 uint64_t system_get_ticks(void) {

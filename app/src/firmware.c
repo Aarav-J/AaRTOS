@@ -28,7 +28,7 @@ static void gpio_setup(void) {
 
 static mutex_t uart_mutex = MUTEX_INIT;
 
-static void led_task(void *arg __attribute__((unused))) {
+static void led_task(void *arg) {
     int count = 0;
     gpio_set(LED_PORT, LED_PIN);
     while (1) {
@@ -46,7 +46,7 @@ static void led_task(void *arg __attribute__((unused))) {
     }
 }
 
-static void print_task(void *arg __attribute__((unused))) {
+static void print_task(void *arg) {
     int count = 0;
     while (1) {
         mutex_lock(&uart_mutex);
@@ -67,8 +67,8 @@ int main(void) {
 
     os_kernel_init();
 
-    os_task_create("LED", led_task, (void*)0);
-    os_task_create("PRINT", print_task, (void*)0);
+    os_task_create("LED", led_task, (void*)0, 1);
+    os_task_create("PRINT", print_task, (void*)0, 2);
 
     os_kernel_start();
 

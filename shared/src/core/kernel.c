@@ -2,9 +2,16 @@
 #include "core/print.h"
 #include <libopencm3/cm3/scb.h>
 #include <libopencm3/cm3/systick.h>
-#include "core/system.h"
-#include <math.h>
+// #include "core/system.h"
+// #include "libopencm3/cm3/cortex.h"
+// #include "libopencm3/cm3/nvic.h"
+// #include <math.h>
+#include <stdbool.h>
 #include <stddef.h>
+
+
+static uint32_t critical_enter(void);
+static void critical_exit(uint32_t saved_primask);
 
 static tcb_t tcb_pool[MAX_TASKS]; // Zero initialized all tasks start as TASK_DEAD
 // 1Kb stack
@@ -15,6 +22,16 @@ tcb_t *current_task = NULL; // Extern visible
 static tcb_t *ready_head = NULL;
 extern volatile uint64_t ticks;
 
+#define KERNEL_ASSERT(condition) \
+    do {                         \
+        if(!(condition)) {     \
+            kernel_assert_fail(); \
+        }                           \
+    } while (0)
+
+
+
+
 static tcb_t *alloc_tcb(void) { // Find a free TCB in the pool ->
     for (int i = 0; i < MAX_TASKS; i++) {
         // First task that is dead is free to use
@@ -23,6 +40,13 @@ static tcb_t *alloc_tcb(void) { // Find a free TCB in the pool ->
         }
     }
     return NULL;
+}
+
+static void kernel_assert_fail(void) {
+    __asm volatile("cpsid i" ::: "memory");
+    while(1) {
+        __asm volatile("nop");
+    }
 }
 
 // Inserts at the tail of the ready list.
@@ -41,6 +65,13 @@ static void ready_list_add(tcb_t *tcb) {
 }
 
 
+static uint32_t read_ipsr(void) {
+    uint32_t ipsr;
+    __asm volatile("mrs %0, ipsr"
+        : "=r" (ipsr)
+        );
+    return ipsr;
+}
 // priority based scheduler
 static tcb_t *scheduler(void) {
     if (ready_head == NULL) return NULL;
@@ -49,8 +80,7 @@ static tcb_t *scheduler(void) {
     tcb_t* next_task = NULL;
     do {
         if(curr->state == TASK_READY || curr->state == TASK_RUNNING) {
-            if(curr->eff_priority < next_task->eff_priority) {
-                next_task->eff_priority = curr->eff_priority;
+            if(next_task == NULL || curr->eff_priority < next_task->eff_priority) {
                 next_task = curr;
             }
         }
@@ -60,17 +90,6 @@ static tcb_t *scheduler(void) {
     } while(curr != traversal_start);
 
     return next_task;
-    // uint8_t curr_max_priority = 0;
-    // tcb_t* next_task = NULL;
-    // for(tcb_t* task = current_task->next; task!=current_task; task = task->next) {
-    //     if(task->state == TASK_READY || task->state == TASK_RUNNING) {
-    //         if(task->eff_priority > curr_max_priority) {
-    //             curr_max_priority = task->eff_priority;
-    //             next_task = task;
-    //         }
-    //     }
-    // }
-    // return next_task;
 
 }
 
@@ -88,8 +107,6 @@ tcb_t *get_next_task(void) {
 uint32_t *load_context(tcb_t *next_task) {
     if(current_task != NULL && current_task->state == TASK_RUNNING) {
         current_task->state = TASK_READY;
-    } else if (current_task->state == TASK_BLOCKED) {
-        return NULL;
     }
     current_task = next_task;
     if (next_task) next_task->state = TASK_RUNNING;
@@ -115,7 +132,7 @@ tcb_t *os_task_create(const char *name, void (*entry)(void *), void *arg, uint8_
     tcb->wakeup_tick = 0;
     tcb->base_priority = priority;
     tcb->eff_priority = priority;
-
+    tcb->wait_reason = WAIT_NONE;
     int i;
     for (i = 0; i < 11 && name[i] != '\0'; i++) tcb->name[i] = name[i];
     tcb->name[i] = '\0';
@@ -155,28 +172,153 @@ tcb_t *os_task_create(const char *name, void (*entry)(void *), void *arg, uint8_
 
 
 void mutex_lock(mutex_t *m) {
-    while (1) {
-        __asm volatile("cpsid i" : : : "memory");
-        if (!m->locked) {
-            m->locked = true;
-            __asm volatile("cpsie i" : : : "memory");
-            return;
-        }
-        __asm volatile("cpsie i" : : : "memory");
-        __asm volatile("nop");
+    KERNEL_ASSERT(m != NULL);
+    KERNEL_ASSERT(read_ipsr() == 0);
+    uint32_t primask = critical_enter();
+
+    KERNEL_ASSERT(primask == 0);
+    KERNEL_ASSERT(current_task != NULL);
+    KERNEL_ASSERT(current_task ->state == TASK_RUNNING);
+    if (!m->locked) {
+        m->locked = true;
+        m->owner = current_task;
+        m->held_next = current_task->held_mutexes;
+        current_task->held_mutexes = m;
+        critical_exit(primask);
+        return;
     }
+
+    KERNEL_ASSERT(m->owner != NULL);
+    KERNEL_ASSERT(m->owner != current_task);
+    if(m->owner != current_task) {
+        current_task->waiting_next = NULL;
+        if(m->waiting_head == NULL) {
+            m->waiting_head = current_task;
+        } else {
+            tcb_t *curr = m->waiting_head;
+            while(curr->waiting_next != NULL) {
+                curr = curr->waiting_next;
+            }
+            curr->waiting_next = current_task;
+        }
+        current_task->waiting_mutex = m;
+        current_task->state = TASK_BLOCKED;
+        current_task->wait_reason = WAIT_MUTEX;
+        SCB_ICSR = SCB_ICSR_PENDSVSET; // Request pendsv
+    }
+    critical_exit(primask);
 }
 
 void mutex_unlock(mutex_t *m) {
-    __asm volatile("cpsid i" : : : "memory");
-    m->locked = false;
-    __asm volatile("cpsie i" : : : "memory");
+    KERNEL_ASSERT(m != NULL);
+    KERNEL_ASSERT(read_ipsr() == 0);
+    uint32_t primask = critical_enter();
+
+    KERNEL_ASSERT(primask == 0);
+    KERNEL_ASSERT(current_task != NULL);
+    KERNEL_ASSERT(current_task->state == TASK_RUNNING);
+    KERNEL_ASSERT(m->locked);
+    KERNEL_ASSERT(m->owner == current_task);
+    mutex_t *prev = NULL;
+    mutex_t *curr = current_task->held_mutexes;
+
+    // Remove the mutex from the task's held list.
+    while(curr != NULL && curr != m) {
+        prev = curr;
+        curr = curr->held_next;
+    }
+    KERNEL_ASSERT(curr == m);
+
+    if(prev == NULL) {
+        current_task->held_mutexes = curr->held_next;
+    } else {
+        prev->held_next = curr->held_next;
+    }
+    m->held_next = NULL;
+
+    // Figure out next owner
+    if(m->waiting_head == NULL) {
+        m->locked = false;
+        m->owner = NULL;
+        critical_exit(primask);
+        return;
+    } else {
+        tcb_t *wait_prev = NULL;
+        tcb_t *wait_curr = m->waiting_head;
+        tcb_t *best = NULL;
+        tcb_t *best_prev = NULL;
+        while(wait_curr != NULL) {
+            KERNEL_ASSERT(wait_curr->state == TASK_BLOCKED);
+            KERNEL_ASSERT(wait_curr->wait_reason == WAIT_MUTEX);
+            KERNEL_ASSERT(wait_curr->waiting_mutex == m);
+            if(best == NULL || wait_curr->eff_priority < best->eff_priority){
+                best = wait_curr;
+                best_prev = wait_prev;
+            }
+            wait_prev = wait_curr;
+            wait_curr = wait_curr->waiting_next;
+        }
+
+        if(best_prev == NULL) {
+            m->waiting_head = best->waiting_next;
+        } else {
+            best_prev->waiting_next = best->waiting_next;
+        }
+
+        m->owner = best;
+        m->held_next = best->held_mutexes;
+        best->held_mutexes = m;
+        best->waiting_next = NULL;
+        best->waiting_mutex = NULL;
+        best->wait_reason = WAIT_NONE;
+        best->state = TASK_READY;
+
+        SCB_ICSR = SCB_ICSR_PENDSVSET; // Request pendsv
+        critical_exit(primask);
+    }
+
+
+
+
+
+
+
 }
 
-/* ==========================================================================
- * Kernel init / start
- * ========================================================================== */
 
+static uint32_t critical_enter(void) {
+
+    uint32_t saved_primask;
+
+    __asm volatile(
+        "mrs %0, primask\n"
+        "cpsid i"
+        : "=r" (saved_primask)
+        :
+        : "memory"
+    );
+    return saved_primask;
+}
+
+static void critical_exit(uint32_t saved_primask) {
+    __asm volatile(
+        "msr primask, %0"
+        :
+        : "r" (saved_primask)
+        : "memory"
+    );
+}
+
+
+static void idle_task(void *arg) {
+    SCB_SCR &= ~SCB_SCR_SLEEPDEEP;
+    while(true) {
+        __asm volatile ("dsb" ::: "memory");
+        __asm volatile ("wfi" ::: "memory");
+        __asm volatile ("isb" ::: "memory");
+    }
+
+}
 void os_kernel_init(void) {
     for (int i = 0; i < MAX_TASKS; i++) {
         tcb_pool[i].state = TASK_DEAD;
@@ -196,7 +338,11 @@ void os_kernel_start(void) {
     }
 
     println("Starting kernel...");
-
+    tcb_t *ret = os_task_create("IDLE", idle_task, (void*)0, 255);
+    if (ret == NULL) {
+        println("ERROR: os_task_create returned NULL");
+        return;
+    }
     /* Pick the first task before enabling any interrupts */
     tcb_t *first_task = scheduler();
     if (first_task == NULL) {
@@ -214,30 +360,49 @@ void os_kernel_start(void) {
     /* Set PSP to the first task's stack before starting Thread mode. */
     __asm volatile("MSR PSP, %0" : : "r" (first_task->sp));
 
-    /* PendSV lowest priority */
+    // pendsv lowest priority
     SCB_SHPR(SCB_SHPR_PRI_14_PENDSV) = 0xFF;
-    /* SysTick higher than PendSV */
+    // systick highest priority
     SCB_SHPR(SCB_SHPR_PRI_15_SYSTICK) = 0x40;
 
-    /* Do NOT enable SysTick here.
-     * If SysTick fires before SVC starts the first task, PendSV will save
-     * the main() context onto the first task's stack and corrupt it.
-     * SysTick is enabled inside sv_call_handler after the first task context
-     * is installed. */
 
-    /* Trigger SVC #0. The SVC handler (in context_switch.S) loads
-     * the first task's stack frame, enables SysTick, and returns to it. */
+    // Moved systick enable out of here since having systick fire before svs makes pendsv save the
+    // main() context on to the  first tasks stack and corrupts it.
+
+
     __asm volatile("SVC #0");
 
-    /* Never reached */
+
     while (1) { }
 }
 
-/* ==========================================================================
- * os_delay — Busy-wait for now (full implementation in Step 6)
- * ========================================================================== */
+
 
 void os_delay(uint64_t ms) {
+    if (ms == 0) {
+        return;
+    }
+    uint32_t primask = critical_enter();
     uint64_t target = ticks + ms;
-    while (ticks < target) { }
+
+    current_task->wakeup_tick = target;
+    current_task->wait_reason = WAIT_SLEEP;
+    current_task->state = TASK_BLOCKED;
+    SCB_ICSR = SCB_ICSR_PENDSVSET;
+    critical_exit(primask);
+
+
+}
+
+void systick_helper() {
+    ticks++;
+    for(int i = 0; i < MAX_TASKS; i++) {
+        tcb_t *curr = &tcb_pool[i];
+        if(curr-> state == TASK_BLOCKED && curr->wait_reason == WAIT_SLEEP) {
+            if(curr->wakeup_tick <= ticks) {
+                curr->wait_reason = WAIT_NONE;
+                curr->state = TASK_READY;
+            }
+        }
+    }
 }

@@ -22,6 +22,13 @@ typedef enum {
     TASK_DEAD     = 3
 } task_state_t;
 
+typedef enum {
+    WAIT_NONE = 0,
+    WAIT_SLEEP = 1,
+    WAIT_MUTEX = 2,
+    WAIT_QUEUE_SEND = 3,
+    WAIT_QUEUE_RECEIVE = 4,
+} wait_reason_t;
 /* Task Control Block */
 typedef struct tcb {
     uint32_t *sp;
@@ -36,6 +43,7 @@ typedef struct tcb {
     struct mutex *waiting_mutex; // mutex the task is currently blocked on
     struct tcb *waiting_next; // next task in the resource wait list
     mutex_t *held_mutexes; // mutexes task currently holds
+    wait_reason_t wait_reason;
     struct tcb *next;
     struct tcb *prev;
     char name[12];
@@ -58,6 +66,11 @@ void        os_kernel_init(void);
 void        os_kernel_start(void);
 tcb_t*      os_task_create(const char *name, void (*entry)(void *), void *arg, uint8_t priority);
 void        os_delay(uint64_t ms);
+
+/* --- Helper functions --- */
+void systick_helper();
+static uint32_t critical_enter(void);
+static void critical_exit(uint32_t saved_primask);
 
 /* ── Functions called from PendSV assembly ── */
 void        save_context(uint32_t *psp);
