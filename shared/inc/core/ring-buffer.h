@@ -1,7 +1,8 @@
 #ifndef INC_RING_BUFFER_H
 #define INC_RING_BUFFER_H
 
-#include "common-defines.h"
+#include <stdint.h>
+#include <stdbool.h>
 
 typedef struct ring_buffer_t { 
     uint8_t* buffer; 

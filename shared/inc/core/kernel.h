@@ -1,7 +1,7 @@
 #ifndef INC_KERNEL_H
 #define INC_KERNEL_H
 
-#include "common-defines.h"
+
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -10,6 +10,9 @@
 
 /* Stack size for each task (in 32-bit words, so 256 = 1KB stack) */
 #define TASK_STACK_SIZE 256
+
+typedef struct mutex mutex_t;
+
 
 /* Task states */
 typedef enum {
@@ -21,22 +24,29 @@ typedef enum {
 
 /* Task Control Block */
 typedef struct tcb {
-    uint32_t *sp;               /* Saved stack pointer (points to saved r4-r11) */
-    task_state_t state;         /* Current task state */
-    void (*entry)(void *);      /* Task function entry point */
-    void *arg;                  /* Argument passed to the task */
-    uint8_t *stack_base;        /* Bottom of the stack (for overflow detection) */
-    uint32_t stack_size;        /* Stack size in bytes */
-    uint64_t wakeup_tick;       /* For os_delay(): tick to wake up */
-    struct tcb *next;           /* Linked list pointer for ready queue */
-    struct tcb *prev;           /* Previous pointer for circular list */
-    char name[12];              /* Task name for debugging */
+    uint32_t *sp;
+    task_state_t state;
+    void (*entry)(void *);
+    void *arg;
+    uint8_t *stack_base;
+    uint32_t stack_size;
+    uint64_t wakeup_tick;
+    uint8_t base_priority; // priority assigned when creating the task
+    uint8_t eff_priority; // priority used by the scheduler: maybe during inheritance
+    struct mutex *waiting_mutex; // mutex the task is currently blocked on
+    struct tcb *waiting_next; // next task in the resource wait list
+    mutex_t *held_mutexes; // mutexes task currently holds
+    struct tcb *next;
+    struct tcb *prev;
+    char name[12];
 } tcb_t;
 
-/* ── Simple spinlock mutex (for now) ── */
-typedef struct {
+struct mutex {
+    tcb_t *owner;
+    tcb_t *waiting_head;
+    mutex_t *held_next;
     volatile bool locked;
-} mutex_t;
+};
 
 #define MUTEX_INIT { .locked = false }
 
@@ -46,7 +56,7 @@ void mutex_unlock(mutex_t *m);
 /* ── Kernel API ── */
 void        os_kernel_init(void);
 void        os_kernel_start(void);
-tcb_t*      os_task_create(const char *name, void (*entry)(void *), void *arg);
+tcb_t*      os_task_create(const char *name, void (*entry)(void *), void *arg, uint8_t priority);
 void        os_delay(uint64_t ms);
 
 /* ── Functions called from PendSV assembly ── */

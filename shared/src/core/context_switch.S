@@ -8,23 +8,9 @@
 .extern save_context
 .extern get_next_task
 .extern load_context
+
 .extern systick_start
 
-/* =========================================================================
- * PendSV Handler — Preemptive context switch
- *
- * Called every SysTick tick (via SCB_ICSR_PENDSVSET).
- * Saves the current task's registers onto its PSP stack,
- * switches to the next task, and restores its context.
- *
- * On entry:
- *   - CPU in Handler mode, using MSP
- *   - Hardware pushed exception frame (r0-r3, r12, LR, PC, xPSR) onto PSP
- *   - LR contains EXC_RETURN value from the exception entry
- *
- * On exit:
- *   - CPU returns to Thread mode using PSP with new task's context
- * ========================================================================= */
 .text
 .align 2
 .globl pend_sv_handler

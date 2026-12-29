@@ -3,27 +3,21 @@
 #include <libopencm3/cm3/scb.h>
 #include <libopencm3/cm3/systick.h>
 #include "core/system.h"
+#include <math.h>
 #include <stddef.h>
 
-/* ==========================================================================
- * Static data
- * ========================================================================== */
-
-static tcb_t tcb_pool[MAX_TASKS];
+static tcb_t tcb_pool[MAX_TASKS]; // Zero initialized all tasks start as TASK_DEAD
+// 1Kb stack
 static uint8_t task_stacks[MAX_TASKS][TASK_STACK_SIZE * 4] __attribute__((aligned(8)));
 
-/* Non-static so assembly (context_switch.S) can access it */
-tcb_t *current_task = NULL;
+tcb_t *current_task = NULL; // Extern visible
 
 static tcb_t *ready_head = NULL;
 extern volatile uint64_t ticks;
 
-/* ==========================================================================
- * TCB pool management
- * ========================================================================== */
-
-static tcb_t *alloc_tcb(void) {
+static tcb_t *alloc_tcb(void) { // Find a free TCB in the pool ->
     for (int i = 0; i < MAX_TASKS; i++) {
+        // First task that is dead is free to use
         if (tcb_pool[i].state == TASK_DEAD) {
             return &tcb_pool[i];
         }
@@ -31,10 +25,7 @@ static tcb_t *alloc_tcb(void) {
     return NULL;
 }
 
-/* ==========================================================================
- * Ready list management
- * ========================================================================== */
-
+// Inserts at the tail of the ready list.
 static void ready_list_add(tcb_t *tcb) {
     tcb->state = TASK_READY;
     if (ready_head == NULL) {
@@ -49,23 +40,41 @@ static void ready_list_add(tcb_t *tcb) {
     }
 }
 
-/* ==========================================================================
- * Scheduler — round-robin
- * ========================================================================== */
 
+// priority based scheduler
 static tcb_t *scheduler(void) {
     if (ready_head == NULL) return NULL;
-    if (current_task != NULL) {
-        tcb_t *next = current_task->next;
-        if (next != NULL) return next;
-    }
-    return ready_head;
+    tcb_t* curr = current_task != NULL  ? current_task->next : ready_head;
+    const tcb_t* traversal_start = curr;
+    tcb_t* next_task = NULL;
+    do {
+        if(curr->state == TASK_READY || curr->state == TASK_RUNNING) {
+            if(curr->eff_priority < next_task->eff_priority) {
+                next_task->eff_priority = curr->eff_priority;
+                next_task = curr;
+            }
+        }
+
+        curr = curr->next;
+
+    } while(curr != traversal_start);
+
+    return next_task;
+    // uint8_t curr_max_priority = 0;
+    // tcb_t* next_task = NULL;
+    // for(tcb_t* task = current_task->next; task!=current_task; task = task->next) {
+    //     if(task->state == TASK_READY || task->state == TASK_RUNNING) {
+    //         if(task->eff_priority > curr_max_priority) {
+    //             curr_max_priority = task->eff_priority;
+    //             next_task = task;
+    //         }
+    //     }
+    // }
+    // return next_task;
+
 }
 
-/* ==========================================================================
- * Functions called from PendSV assembly
- * ========================================================================== */
-
+// Functions to help PendSV assembly code to save and restore context.
 void save_context(uint32_t *psp) {
     if (current_task != NULL) {
         current_task->sp = psp;
@@ -77,16 +86,18 @@ tcb_t *get_next_task(void) {
 }
 
 uint32_t *load_context(tcb_t *next_task) {
+    if(current_task != NULL && current_task->state == TASK_RUNNING) {
+        current_task->state = TASK_READY;
+    } else if (current_task->state == TASK_BLOCKED) {
+        return NULL;
+    }
     current_task = next_task;
     if (next_task) next_task->state = TASK_RUNNING;
     return next_task ? next_task->sp : NULL;
 }
 
-/* ==========================================================================
- * Task creation
- * ========================================================================== */
 
-tcb_t *os_task_create(const char *name, void (*entry)(void *), void *arg) {
+tcb_t *os_task_create(const char *name, void (*entry)(void *), void *arg, uint8_t priority) {
     tcb_t *tcb = alloc_tcb();
     if (tcb == NULL) {
         print("ERROR: No free TCB!\r\n");
@@ -102,37 +113,14 @@ tcb_t *os_task_create(const char *name, void (*entry)(void *), void *arg) {
     tcb->stack_base = stack;
     tcb->stack_size = TASK_STACK_SIZE * 4;
     tcb->wakeup_tick = 0;
+    tcb->base_priority = priority;
+    tcb->eff_priority = priority;
 
     int i;
     for (i = 0; i < 11 && name[i] != '\0'; i++) tcb->name[i] = name[i];
     tcb->name[i] = '\0';
 
-    /* Build initial stack frame
-     *
-     * The PendSV handler uses stmdb/ldmia to save/restore r4-r11+LR
-     * onto/from the PROCESS stack (PSP). The stack layout is:
-     *
-     *   High addr
-     *     xPSR = 0x01000000    \\  exception frame,
-     *     PC   = entry         //  popped by CPU on BX LR
-     *     LR   = 0
-     *     r12  = 0
-     *     r3   = 0
-     *     r2   = 0
-     *     r1   = 0
-     *     r0   = arg           (popped first by CPU)
-     *     LR   = 0xFFFFFFFD    \\  callee-saved area,
-     *     r11  = 0             //  popped by ldmia {r4-r11, lr}
-     *     r10  = 0
-     *     r9   = 0
-     *     r8   = 0
-     *     r7   = 0
-     *     r6   = 0
-     *     r5   = 0
-     *   Low addr
-     *     r4   = 0              (popped first by ldmia)
-     *     ^^^ tcb->sp points here
-     */
+
     uint32_t *sp = (uint32_t *)(stack + tcb->stack_size);
 
     /* Exception frame (higher addresses, popped by CPU on BX LR) */
@@ -165,9 +153,6 @@ tcb_t *os_task_create(const char *name, void (*entry)(void *), void *arg) {
     return tcb;
 }
 
-/* ==========================================================================
- * Simple spinlock mutex
- * ========================================================================== */
 
 void mutex_lock(mutex_t *m) {
     while (1) {

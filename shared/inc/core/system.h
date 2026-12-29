@@ -1,7 +1,7 @@
 #ifndef INC_SYSTEM_H
 #define INC_SYSTEM_H
 
-#include "common-defines.h"
+#include <stdint.h>
 #include <libopencm3/cm3/systick.h>
 #include <libopencm3/cm3/vector.h>
 #include <libopencm3/stm32/rcc.h>

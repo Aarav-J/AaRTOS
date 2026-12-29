@@ -1,0 +1,17 @@
+[default_config]
+assembler = "gas"
+# asm-lsp supports ARM as a family; select ARMv7E-M via compiler flags below.
+instruction_set = "arm"
+
+[default_config.opts]
+compiler = "/opt/homebrew/bin/arm-none-eabi-gcc"
+diagnostics = true
+default_diagnostics = true
+compile_flags_txt = [
+    "-mcpu=cortex-m4",
+    "-mthumb",
+    "-mfpu=fpv4-sp-d16",
+    "-mfloat-abi=hard",
+    "-x", "assembler-with-cpp",
+    "-DSTM32F4",
+]

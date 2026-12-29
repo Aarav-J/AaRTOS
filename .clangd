@@ -1,0 +1,24 @@
+CompileFlags:
+  Compiler: /opt/homebrew/bin/arm-none-eabi-gcc
+  Add:
+    - --target=arm-none-eabi
+    - -mcpu=cortex-m4
+    - -mthumb
+    - -mfloat-abi=hard
+    - -mfpu=fpv4-sp-d16
+    - -std=c99
+    - -DSTM32F4
+    - -I/Users/aaravjain/Desktop/CODE/stm/rtos/shared/inc
+    - -I/Users/aaravjain/Desktop/CODE/stm/rtos/libopencm3/include
+
+---
+If:
+  PathMatch: app/.*
+CompileFlags:
+  Add: [-I/Users/aaravjain/Desktop/CODE/stm/rtos/app/inc]
+
+---
+If:
+  PathMatch: bootloader/.*
+CompileFlags:
+  Add: [-I/Users/aaravjain/Desktop/CODE/stm/rtos/bootloader/inc]
