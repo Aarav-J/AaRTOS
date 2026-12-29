@@ -69,8 +69,6 @@ void        os_delay(uint64_t ms);
 
 /* --- Helper functions --- */
 void systick_helper();
-static uint32_t critical_enter(void);
-static void critical_exit(uint32_t saved_primask);
 
 /* ── Functions called from PendSV assembly ── */
 void        save_context(uint32_t *psp);
