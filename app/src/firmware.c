@@ -7,6 +7,7 @@
 #include "core/print.h"
 #include "core/kernel.h"
 
+
 #define BOOTLOADER_SIZE (0x8000U)
 
 #define LED_PORT (GPIOA)
@@ -27,8 +28,28 @@ static void gpio_setup(void) {
 }
 
 static mutex_t uart_mutex = MUTEX_INIT;
+static sem_t semaphore_test;
+static volatile uint32_t semaphore_consumer_count;
+static volatile int semaphore_test_error;
+
+enum {
+    TEST_ERR_CONSUMER_CREATE = -100,
+    TEST_ERR_PRODUCER_CREATE = -101,
+    TEST_ERR_KERNEL_RETURNED = -102
+};
+
+static void semaphore_test_fail(int error) __attribute__((noreturn));
+
+static void semaphore_test_fail(int error) {
+    semaphore_test_error = error;
+    __asm volatile("cpsid i" ::: "memory");
+    while (1) {
+        __asm volatile("nop");
+    }
+}
 
 static void led_task(void *arg) {
+    (void)arg;
     int count = 0;
     gpio_set(LED_PORT, LED_PIN);
     while (1) {
@@ -38,7 +59,7 @@ static void led_task(void *arg) {
         gpio_clear(LED_PORT, LED_PIN);
         os_delay(250);
         mutex_lock(&uart_mutex);
-        println("Led off");
+        println("Led of");
         mutex_unlock(&uart_mutex);
         gpio_set(LED_PORT, LED_PIN);
         os_delay(250);
@@ -47,6 +68,7 @@ static void led_task(void *arg) {
 }
 
 static void print_task(void *arg) {
+    (void)arg;
     int count = 0;
     while (1) {
         mutex_lock(&uart_mutex);
@@ -59,6 +81,29 @@ static void print_task(void *arg) {
     }
 }
 
+static void semaphore_consumer(void *arg) {
+    (void)arg;
+    while (1) {
+        int ret = semaphore_take(&semaphore_test);
+        if (ret != SEM_OK) {
+            semaphore_test_fail(ret);
+        }
+        semaphore_consumer_count++;
+        gpio_toggle(LED_PORT, LED_PIN);
+    }
+}
+
+static void semaphore_producer(void *arg) {
+    (void)arg;
+    while (1) {
+        os_delay(500);
+        int ret = semaphore_give(&semaphore_test);
+        if (ret != SEM_OK) {
+            semaphore_test_fail(ret);
+        }
+    }
+}
+
 int main(void) {
     vector_setup();
     system_setup();
@@ -67,10 +112,19 @@ int main(void) {
 
     os_kernel_init();
 
-    os_task_create("LED", led_task, (void*)0, 1);
-    os_task_create("PRINT", print_task, (void*)0, 2);
-
+    int ret = semaphore_init(&semaphore_test, 0, 1);
+    if (ret != SEM_OK) {
+        semaphore_test_fail(ret);
+    }
+    gpio_clear(LED_PORT, LED_PIN);
+    // os_task_create("LED", led_task, (void*)0, 1);
+    // os_task_create("PRINT", print_task, (void*)0, 2);
+    if (os_task_create("CONSUMER", semaphore_consumer, NULL, 1) == NULL) {
+        semaphore_test_fail(TEST_ERR_CONSUMER_CREATE);
+    }
+    if (os_task_create("PRODUCER", semaphore_producer, NULL, 2) == NULL) {
+        semaphore_test_fail(TEST_ERR_PRODUCER_CREATE);
+    }
     os_kernel_start();
-
-    return 0;
+    semaphore_test_fail(TEST_ERR_KERNEL_RETURNED);
 }

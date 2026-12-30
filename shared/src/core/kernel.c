@@ -437,7 +437,7 @@ static void propagate_priority(tcb_t *task) {
     KERNEL_ASSERT(task != NULL);
 
     tcb_t *curr_task = task;
-    for (unsigned int depth = 0; depth < MAX_TASKS; depth++) {
+    for (int depth = 0; depth < MAX_TASKS; depth++) {
         uint8_t new_priority = calculate_effective_priority(curr_task);
         if (new_priority == curr_task->eff_priority) {
             return;
@@ -504,7 +504,7 @@ int semaphore_take(sem_t *s) {
 
     tcb_t *tail = NULL;
     tcb_t *curr = s->waiting_head;
-    unsigned int visited = 0;
+    int visited = 0;
     while (curr != NULL) {
         if (visited++ >= MAX_TASKS || curr == current_task ||
             curr->state != TASK_BLOCKED || curr->wait_reason != WAIT_SEMAPHORE ||
@@ -564,7 +564,7 @@ int semaphore_give(sem_t *s) {
     tcb_t *wait_curr = s->waiting_head;
     tcb_t *best = NULL;
     tcb_t *best_prev = NULL;
-    unsigned int visited = 0;
+    int visited = 0;
     while (wait_curr != NULL) {
         if (visited++ >= MAX_TASKS || wait_curr->state != TASK_BLOCKED ||
             wait_curr->wait_reason != WAIT_SEMAPHORE || wait_curr->waiting_semaphore != s) {
