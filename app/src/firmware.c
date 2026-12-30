@@ -32,17 +32,22 @@ static sem_t semaphore_test;
 static volatile uint32_t semaphore_consumer_count;
 static volatile int semaphore_test_error;
 static volatile int queue_test_error;
-static volatile uint32_t queue_test_step;
+// static volatile uint32_t queue_test_step;
 static volatile int queue_test_actual;
 static volatile int queue_test_expected;
-static volatile bool queue_test_passed;
+// static volatile bool queue_test_passed;
+static volatile uint32_t queue_sent_count;
+static volatile uint32_t queue_received_count;
+static volatile uint32_t queue_full_retries;
+static volatile uint32_t queue_empty_retries;
+static volatile uint32_t queue_expected_sequence;
 
 
 enum {
     TEST_ERR_CONSUMER_CREATE = -100,
     TEST_ERR_PRODUCER_CREATE = -101,
     TEST_ERR_KERNEL_RETURNED = -102,
-    TEST_ERR_QUEUE_CREATE = -103,
+    // TEST_ERR_QUEUE_CREATE = -103,
     TEST_ERR_QUEUE_STATUS = -104,
     TEST_ERR_QUEUE_MESSAGE = -105
 };
@@ -144,6 +149,7 @@ static void queue_test_check_message(const test_message_t *actual,
     }
 }
 
+/*
 static void queue_validation_task(void *arg) {
     (void)arg;
     const test_message_t a = { .sequence = 1, .value = 100 };
@@ -189,6 +195,87 @@ static void queue_validation_task(void *arg) {
     }
 }
 
+*/
+
+static void queue_print_storage(void) {
+    test_message_t snapshot[2];
+    uint32_t primask;
+    __asm volatile(
+        "mrs %0, primask\n"
+        "cpsid i"
+        : "=r" (primask)
+        :
+        : "memory"
+    );
+    snapshot[0] = queue_storage[0];
+    snapshot[1] = queue_storage[1];
+    __asm volatile("msr primask, %0" : : "r" (primask) : "memory");
+
+    print("[");
+    for (unsigned int i = 0; i < 2; i++) {
+        if (i != 0) {
+            print(", ");
+        }
+        print("{sequence=");
+        print_hex(snapshot[i].sequence);
+        print(", value=");
+        print_hex(snapshot[i].value);
+        print("}");
+    }
+    print("]\r\n");
+}
+
+static void queue_producer(void *arg) {
+    (void)arg;
+    uint32_t sequence = 1;
+    while (1) {
+        test_message_t message = {
+            .sequence = sequence,
+            .value = sequence * 100U
+        };
+        int result = queue_try_send(&test_queue, &message);
+        if (result == QUEUE_OK) {
+            queue_sent_count++;
+            sequence++;
+        } else if (result == QUEUE_ERR_FULL) {
+            queue_full_retries++;
+        } else {
+            queue_test_actual = result;
+            queue_test_expected = QUEUE_OK;
+            queue_test_fail(TEST_ERR_QUEUE_STATUS);
+        }
+        os_delay(100);
+    }
+}
+
+static void queue_consumer(void *arg) {
+    (void)arg;
+    uint32_t expected_sequence = 1;
+    while (1) {
+        test_message_t received = {0};
+        queue_expected_sequence = expected_sequence;
+        int result = queue_try_receive(&test_queue, &received);
+        if (result == QUEUE_OK) {
+            test_message_t expected = {
+                .sequence = expected_sequence,
+                .value = expected_sequence * 100U
+            };
+            queue_test_check_message(&received, &expected);
+            queue_print_storage();
+            expected_sequence++;
+            queue_received_count++;
+            gpio_toggle(LED_PORT, LED_PIN);
+        } else if (result == QUEUE_ERR_EMPTY) {
+            queue_empty_retries++;
+        } else {
+            queue_test_actual = result;
+            queue_test_expected = QUEUE_OK;
+            queue_test_fail(TEST_ERR_QUEUE_STATUS);
+        }
+        os_delay(250);
+    }
+}
+
 int main(void) {
     vector_setup();
     system_setup();
@@ -214,9 +301,13 @@ int main(void) {
     // }
 
 
-    if (os_task_create("QUEUE_TEST", queue_validation_task, NULL, 1) == NULL) {
-        queue_test_fail(TEST_ERR_QUEUE_CREATE);
+    if (os_task_create("QUEUE_RX", queue_consumer, NULL, 1) == NULL) {
+        queue_test_fail(TEST_ERR_CONSUMER_CREATE);
     }
+    if (os_task_create("QUEUE_TX", queue_producer, NULL, 2) == NULL) {
+        queue_test_fail(TEST_ERR_PRODUCER_CREATE);
+    }
+    println("Queue producer/consumer demo ready.");
     os_kernel_start();
     queue_test_fail(TEST_ERR_KERNEL_RETURNED);
 }
