@@ -23,11 +23,12 @@ pend_sv_handler:
      * stmdb = store multiple, decrement before (push downward).
      * r0 = PSP value - we modify r0 and then store it back to PSP. */
     mrs r0, psp              /* r0 = current task's PSP (points to exception frame) */
-    stmdb r0!, {r4-r11, lr}  /* Push r4-r11 + EXC_RETURN onto PSP, r0 = new PSP */
 
     tst lr, #0x10 // check to see if bit 4 is set
     it eq // bit 4 is clear (decides if there is an extended FP frame)
     vstmdbeq r0!, {s16-s31} // only if bit 4 is clear then store the fp frame
+
+    stmdb r0!, {r4-r11, lr}  /* Push r4-r11 + EXC_RETURN onto PSP, r0 = new PSP */
     /* Save the updated PSP into current_task->sp */
     push {r3, lr}
     bl save_context          /* save_context(psp) where psp is in r0 (set by stmdb) */

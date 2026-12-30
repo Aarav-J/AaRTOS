@@ -13,5 +13,6 @@ generated.*.ld
 .DS_Store
 node_modules/
 PLAN.md
+/VALIDATION-README.md
 .zed/
 .vscode/

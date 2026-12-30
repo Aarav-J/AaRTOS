@@ -6,12 +6,16 @@
 // #include "libopencm3/cm3/cortex.h"
 // #include "libopencm3/cm3/nvic.h"
 // #include <math.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
 
 
 static uint32_t critical_enter(void);
 static void critical_exit(uint32_t saved_primask);
+
+static uint8_t calculate_effective_priority(const tcb_t *task);
+static void propagate_priority(tcb_t *task);
 
 static tcb_t tcb_pool[MAX_TASKS]; // Zero initialized all tasks start as TASK_DEAD
 // 1Kb stack
@@ -204,6 +208,8 @@ void mutex_lock(mutex_t *m) {
         current_task->waiting_mutex = m;
         current_task->state = TASK_BLOCKED;
         current_task->wait_reason = WAIT_MUTEX;
+
+        propagate_priority(m->owner);
         SCB_ICSR = SCB_ICSR_PENDSVSET; // Request pendsv
     }
     critical_exit(primask);
@@ -240,6 +246,8 @@ void mutex_unlock(mutex_t *m) {
     if(m->waiting_head == NULL) {
         m->locked = false;
         m->owner = NULL;
+        propagate_priority(current_task);
+        SCB_ICSR = SCB_ICSR_PENDSVSET;
         critical_exit(primask);
         return;
     } else {
@@ -272,16 +280,11 @@ void mutex_unlock(mutex_t *m) {
         best->waiting_mutex = NULL;
         best->wait_reason = WAIT_NONE;
         best->state = TASK_READY;
-
+        propagate_priority(current_task);
+        propagate_priority(best);
         SCB_ICSR = SCB_ICSR_PENDSVSET; // Request pendsv
         critical_exit(primask);
     }
-
-
-
-
-
-
 
 }
 
@@ -405,4 +408,51 @@ void systick_helper() {
             }
         }
     }
+}
+
+static uint8_t calculate_effective_priority(const tcb_t *task) {
+    // I want to traverse all of the held_mutexes for the task
+    // and then I want to traverse all of the waiting_nexts for each mutex being held
+    // Want to save the minimum effective priority
+
+    uint8_t curr_min = task->base_priority;
+    mutex_t *curr_mutex = task->held_mutexes;
+    while(curr_mutex != NULL) {
+        tcb_t *wait_task = curr_mutex->waiting_head;
+        while(wait_task != NULL) {
+            if (wait_task->eff_priority < curr_min) {
+                curr_min = wait_task->eff_priority;
+            }
+            wait_task = wait_task->waiting_next;
+        }
+        curr_mutex = curr_mutex->held_next;
+    }
+    return curr_min;
+}
+
+static void propagate_priority(tcb_t *task) {
+    uint32_t primask;
+    __asm volatile("mrs %0, primask" : "=r" (primask) : : "memory");
+    KERNEL_ASSERT(primask != 0);
+    KERNEL_ASSERT(task != NULL);
+
+    tcb_t *curr_task = task;
+    for (unsigned int depth = 0; depth < MAX_TASKS; depth++) {
+        uint8_t new_priority = calculate_effective_priority(curr_task);
+        if (new_priority == curr_task->eff_priority) {
+            return;
+        }
+        curr_task->eff_priority = new_priority;
+
+        if (curr_task->state != TASK_BLOCKED || curr_task->wait_reason != WAIT_MUTEX) {
+            return;
+        }
+
+        KERNEL_ASSERT(curr_task->waiting_mutex != NULL);
+        KERNEL_ASSERT(curr_task->waiting_mutex->locked);
+        KERNEL_ASSERT(curr_task->waiting_mutex->owner != NULL);
+        curr_task = curr_task->waiting_mutex->owner;
+    }
+
+    KERNEL_ASSERT(0);
 }
