@@ -31,18 +31,43 @@ static mutex_t uart_mutex = MUTEX_INIT;
 static sem_t semaphore_test;
 static volatile uint32_t semaphore_consumer_count;
 static volatile int semaphore_test_error;
+static volatile int queue_test_error;
+static volatile uint32_t queue_test_step;
+static volatile int queue_test_actual;
+static volatile int queue_test_expected;
+static volatile bool queue_test_passed;
+
 
 enum {
     TEST_ERR_CONSUMER_CREATE = -100,
     TEST_ERR_PRODUCER_CREATE = -101,
-    TEST_ERR_KERNEL_RETURNED = -102
+    TEST_ERR_KERNEL_RETURNED = -102,
+    TEST_ERR_QUEUE_CREATE = -103,
+    TEST_ERR_QUEUE_STATUS = -104,
+    TEST_ERR_QUEUE_MESSAGE = -105
 };
 
+typedef struct {
+    uint32_t sequence;
+    uint32_t value;
+} test_message_t;
+
+static queue_t test_queue;
+static test_message_t queue_storage[2];
+static volatile test_message_t queue_test_received;
 
 static void semaphore_test_fail(int error) {
     semaphore_test_error = error;
     __asm volatile("cpsid i" ::: "memory");
     while (1) {
+        __asm volatile("nop");
+    }
+}
+
+static void queue_test_fail(int error) {
+    queue_test_error = error;
+    __asm volatile("cpsid i" ::: "memory");
+    while(1) {
         __asm volatile("nop");
     }
 }
@@ -103,6 +128,67 @@ static void semaphore_producer(void *arg) {
     }
 }
 
+static void queue_test_check_status(int actual, int expected) {
+    queue_test_actual = actual;
+    queue_test_expected = expected;
+    if (actual != expected) {
+        queue_test_fail(TEST_ERR_QUEUE_STATUS);
+    }
+}
+
+static void queue_test_check_message(const test_message_t *actual,
+                                     const test_message_t *expected) {
+    queue_test_received = *actual;
+    if (actual->sequence != expected->sequence || actual->value != expected->value) {
+        queue_test_fail(TEST_ERR_QUEUE_MESSAGE);
+    }
+}
+
+static void queue_validation_task(void *arg) {
+    (void)arg;
+    const test_message_t a = { .sequence = 1, .value = 100 };
+    const test_message_t b = { .sequence = 2, .value = 200 };
+    const test_message_t c = { .sequence = 3, .value = 300 };
+    test_message_t received = {0};
+
+    queue_test_step = 1;
+    queue_test_check_status(queue_try_receive(&test_queue, &received), QUEUE_ERR_EMPTY);
+
+    queue_test_step = 2;
+    queue_test_check_status(queue_try_send(&test_queue, &a), QUEUE_OK);
+
+    queue_test_step = 3;
+    queue_test_check_status(queue_try_send(&test_queue, &b), QUEUE_OK);
+
+    queue_test_step = 4;
+    queue_test_check_status(queue_try_send(&test_queue, &c), QUEUE_ERR_FULL);
+
+    queue_test_step = 5;
+    queue_test_check_status(queue_try_receive(&test_queue, &received), QUEUE_OK);
+    queue_test_check_message(&received, &a);
+
+    queue_test_step = 6;
+    queue_test_check_status(queue_try_send(&test_queue, &c), QUEUE_OK);
+
+    queue_test_step = 7;
+    queue_test_check_status(queue_try_receive(&test_queue, &received), QUEUE_OK);
+    queue_test_check_message(&received, &b);
+
+    queue_test_step = 8;
+    queue_test_check_status(queue_try_receive(&test_queue, &received), QUEUE_OK);
+    queue_test_check_message(&received, &c);
+
+    queue_test_step = 9;
+    queue_test_check_status(queue_try_receive(&test_queue, &received), QUEUE_ERR_EMPTY);
+
+    queue_test_passed = true;
+    println("Queue validation passed.");
+    while (1) {
+        gpio_toggle(LED_PORT, LED_PIN);
+        os_delay(500);
+    }
+}
+
 int main(void) {
     vector_setup();
     system_setup();
@@ -110,20 +196,27 @@ int main(void) {
     uart_setup();
 
     os_kernel_init();
-
-    int ret = semaphore_init(&semaphore_test, 0, 1);
-    if (ret != SEM_OK) {
-        semaphore_test_fail(ret);
-    }
+    int result = queue_init(&test_queue, queue_storage, sizeof(queue_storage),
+                            2, sizeof(test_message_t));
+    queue_test_check_status(result, QUEUE_OK);
+    // int ret = semaphore_init(&semaphore_test, 0, 1);
+    // if (ret != SEM_OK) {
+    //     semaphore_test_fail(ret);
+    // }
     gpio_clear(LED_PORT, LED_PIN);
     // os_task_create("LED", led_task, (void*)0, 1);
     // os_task_create("PRINT", print_task, (void*)0, 2);
-    if (os_task_create("CONSUMER", semaphore_consumer, NULL, 1) == NULL) {
-        semaphore_test_fail(TEST_ERR_CONSUMER_CREATE);
-    }
-    if (os_task_create("PRODUCER", semaphore_producer, NULL, 2) == NULL) {
-        semaphore_test_fail(TEST_ERR_PRODUCER_CREATE);
+    // if (os_task_create("CONSUMER", semaphore_consumer, NULL, 1) == NULL) {
+    //     semaphore_test_fail(TEST_ERR_CONSUMER_CREATE);
+    // }
+    // if (os_task_create("PRODUCER", semaphore_producer, NULL, 2) == NULL) {
+    //     semaphore_test_fail(TEST_ERR_PRODUCER_CREATE);
+    // }
+
+
+    if (os_task_create("QUEUE_TEST", queue_validation_task, NULL, 1) == NULL) {
+        queue_test_fail(TEST_ERR_QUEUE_CREATE);
     }
     os_kernel_start();
-    semaphore_test_fail(TEST_ERR_KERNEL_RETURNED);
+    queue_test_fail(TEST_ERR_KERNEL_RETURNED);
 }
