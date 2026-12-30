@@ -12,25 +12,27 @@
 #define TASK_STACK_SIZE 256
 
 typedef struct mutex mutex_t;
+typedef struct semaphore sem_t;
 
-
-/* Task states */
-typedef enum {
+// Enum defs
+typedef enum { // task states
     TASK_READY    = 0,
     TASK_RUNNING  = 1,
     TASK_BLOCKED  = 2,
     TASK_DEAD     = 3
 } task_state_t;
 
-typedef enum {
+typedef enum { // wait reasons
     WAIT_NONE = 0,
     WAIT_SLEEP = 1,
     WAIT_MUTEX = 2,
     WAIT_QUEUE_SEND = 3,
     WAIT_QUEUE_RECEIVE = 4,
+    WAIT_SEMAPHORE = 5,
 } wait_reason_t;
-/* Task Control Block */
-typedef struct tcb {
+
+// struct defs
+typedef struct tcb { // task control block
     uint32_t *sp;
     task_state_t state;
     void (*entry)(void *);
@@ -43,6 +45,7 @@ typedef struct tcb {
     struct mutex *waiting_mutex; // mutex the task is currently blocked on
     struct tcb *waiting_next; // next task in the resource wait list
     mutex_t *held_mutexes; // mutexes task currently holds
+    sem_t *waiting_semaphore;
     wait_reason_t wait_reason;
     struct tcb *next;
     struct tcb *prev;
@@ -56,21 +59,41 @@ struct mutex {
     volatile bool locked;
 };
 
-#define MUTEX_INIT { .locked = false }
+struct semaphore {
+    uint32_t current_count;
+    uint32_t max_count;
+    tcb_t *waiting_head;
+};
 
+
+typedef enum {
+    SEM_OK = 0,
+    SEM_ERR_NULL = -1,
+    SEM_ERR_CONFIG = -2,
+    SEM_ERR_CONTEXT = -3,
+    SEM_ERR_STATE = -4,
+    SEM_ERR_FULL = -5
+} semaphore_result_t;
+
+int semaphore_init(sem_t *s, uint32_t initial_count, uint32_t max_count);
+int semaphore_take(sem_t *s);
+int semaphore_give(sem_t *s);
+
+// Mutex functions
+#define MUTEX_INIT { .locked = false }
 void mutex_lock(mutex_t *m);
 void mutex_unlock(mutex_t *m);
 
-/* ── Kernel API ── */
+// Kernel functions
 void        os_kernel_init(void);
 void        os_kernel_start(void);
 tcb_t*      os_task_create(const char *name, void (*entry)(void *), void *arg, uint8_t priority);
 void        os_delay(uint64_t ms);
 
-/* --- Helper functions --- */
+// Helper functions
 void systick_helper();
 
-/* ── Functions called from PendSV assembly ── */
+// Functions called from PendSV assembly
 void        save_context(uint32_t *psp);
 tcb_t*      get_next_task(void);
 uint32_t*   load_context(tcb_t *next_task);
