@@ -10,7 +10,7 @@
 
 /* Stack size for each task (in 32-bit words, so 256 = 1KB stack) */
 #define TASK_STACK_SIZE 256
-
+#define REQUEST_PENDSV SCB_ICSR = SCB_ICSR_PENDSVSET
 typedef struct mutex mutex_t;
 typedef struct semaphore sem_t;
 

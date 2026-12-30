@@ -210,7 +210,7 @@ void mutex_lock(mutex_t *m) {
         current_task->wait_reason = WAIT_MUTEX;
 
         propagate_priority(m->owner);
-        SCB_ICSR = SCB_ICSR_PENDSVSET; // Request pendsv
+        REQUEST_PENDSV; // Request pendsv
     }
     critical_exit(primask);
 }
@@ -247,7 +247,7 @@ void mutex_unlock(mutex_t *m) {
         m->locked = false;
         m->owner = NULL;
         propagate_priority(current_task);
-        SCB_ICSR = SCB_ICSR_PENDSVSET;
+        REQUEST_PENDSV;
         critical_exit(primask);
         return;
     } else {
@@ -282,7 +282,7 @@ void mutex_unlock(mutex_t *m) {
         best->state = TASK_READY;
         propagate_priority(current_task);
         propagate_priority(best);
-        SCB_ICSR = SCB_ICSR_PENDSVSET; // Request pendsv
+        REQUEST_PENDSV; // Request pendsv
         critical_exit(primask);
     }
 
@@ -391,7 +391,7 @@ void os_delay(uint64_t ms) {
     current_task->wakeup_tick = target;
     current_task->wait_reason = WAIT_SLEEP;
     current_task->state = TASK_BLOCKED;
-    SCB_ICSR = SCB_ICSR_PENDSVSET;
+    REQUEST_PENDSV;
     critical_exit(primask);
 
 
@@ -525,7 +525,7 @@ int semaphore_take(sem_t *s) {
     current_task->waiting_semaphore = s;
     current_task->state = TASK_BLOCKED;
     current_task->wait_reason = WAIT_SEMAPHORE;
-    SCB_ICSR = SCB_ICSR_PENDSVSET;
+    REQUEST_PENDSV;
     critical_exit(primask);
     return SEM_OK;
 }
@@ -587,7 +587,7 @@ int semaphore_give(sem_t *s) {
     best->waiting_semaphore = NULL;
     best->wait_reason = WAIT_NONE;
     best->state = TASK_READY;
-    SCB_ICSR = SCB_ICSR_PENDSVSET;
+    REQUEST_PENDSV;
     critical_exit(primask);
     return SEM_OK;
 }
