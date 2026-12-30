@@ -38,7 +38,6 @@ enum {
     TEST_ERR_KERNEL_RETURNED = -102
 };
 
-static void semaphore_test_fail(int error) __attribute__((noreturn));
 
 static void semaphore_test_fail(int error) {
     semaphore_test_error = error;

@@ -6,10 +6,10 @@
 // #include "libopencm3/cm3/cortex.h"
 // #include "libopencm3/cm3/nvic.h"
 // #include <math.h>
-#include <math.h>
+
 #include <stdbool.h>
 #include <stddef.h>
-
+#include <string.h>
 
 static uint32_t critical_enter(void);
 static void critical_exit(uint32_t saved_primask);
@@ -590,4 +590,103 @@ int semaphore_give(sem_t *s) {
     REQUEST_PENDSV;
     critical_exit(primask);
     return SEM_OK;
+}
+
+
+
+int queue_init(queue_t *q, void *storage, uint32_t size, uint32_t capacity, uint32_t message_size) {
+    if (q == NULL || storage == NULL) {
+        return QUEUE_ERR_NULL;
+    }
+    if (read_ipsr() != 0) {
+        return QUEUE_ERR_CONTEXT;
+    }
+    if (size == 0 || capacity == 0 || message_size == 0) {
+        return QUEUE_ERR_CONFIG;
+    }
+    if (capacity > size / message_size) {
+        return QUEUE_ERR_STORAGE;
+    }
+    q->storage = storage;
+    q->message_size = message_size;
+    q->capacity = capacity;
+    q->head = 0;
+    q->tail = 0;
+    q->count = 0;
+    q->send_waiting_head = NULL;
+    q->receive_waiting_head = NULL;
+    return QUEUE_OK;
+}
+
+static int queue_validate(const queue_t *q) {
+    if (q->storage == NULL || q->capacity == 0 || q->message_size == 0 ||
+        q->capacity > UINT32_MAX / q->message_size) {
+        return QUEUE_ERR_CONFIG;
+    }
+    if (q->count > q->capacity || q->head >= q->capacity || q->tail >= q->capacity) {
+        return QUEUE_ERR_STATE;
+    }
+    return QUEUE_OK;
+}
+
+int queue_try_send(queue_t *q, const void *message) {
+    if (q == NULL || message == NULL) {
+        return QUEUE_ERR_NULL;
+    }
+    if (read_ipsr() != 0) {
+        return QUEUE_ERR_CONTEXT;
+    }
+    uint32_t primask = critical_enter();
+    if (primask != 0 || current_task == NULL || current_task->state != TASK_RUNNING) {
+        critical_exit(primask);
+        return QUEUE_ERR_CONTEXT;
+    }
+    int result = queue_validate(q);
+    if (result != QUEUE_OK) {
+        critical_exit(primask);
+        return result;
+    }
+    if (q->count == q->capacity) {
+        critical_exit(primask);
+        return QUEUE_ERR_FULL;
+    }
+    uint8_t *starting_addr = q->storage + (q->tail * q->message_size);
+    memcpy(starting_addr, message, q->message_size);
+    q->tail++;
+    q->tail %= q->capacity;
+    q->count++;
+    critical_exit(primask);
+    return QUEUE_OK;
+}
+
+int queue_try_receive(queue_t *q, void *message) {
+    if (q == NULL || message == NULL) {
+        return QUEUE_ERR_NULL;
+    }
+    if (read_ipsr() != 0) {
+        return QUEUE_ERR_CONTEXT;
+    }
+    uint32_t primask = critical_enter();
+    if (primask != 0 || current_task == NULL || current_task->state != TASK_RUNNING) {
+        critical_exit(primask);
+        return QUEUE_ERR_CONTEXT;
+    }
+    int result = queue_validate(q);
+    if (result != QUEUE_OK) {
+        critical_exit(primask);
+        return result;
+    }
+    if (q->count == 0) {
+        critical_exit(primask);
+        return QUEUE_ERR_EMPTY;
+    }
+
+    uint8_t *message_addr = q->storage + (q->head * q->message_size);
+    memcpy(message, message_addr, q->message_size);
+    q->head++;
+    q->head %= q->capacity;
+    q->count--;
+
+    critical_exit(primask);
+    return QUEUE_OK;
 }

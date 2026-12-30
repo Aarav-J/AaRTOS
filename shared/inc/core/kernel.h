@@ -13,7 +13,7 @@
 #define REQUEST_PENDSV SCB_ICSR = SCB_ICSR_PENDSVSET
 typedef struct mutex mutex_t;
 typedef struct semaphore sem_t;
-
+typedef struct message_queue queue_t;
 // Enum defs
 typedef enum { // task states
     TASK_READY    = 0,
@@ -46,6 +46,7 @@ typedef struct tcb { // task control block
     struct tcb *waiting_next; // next task in the resource wait list
     mutex_t *held_mutexes; // mutexes task currently holds
     sem_t *waiting_semaphore;
+    queue_t *waiting_queue;
     wait_reason_t wait_reason;
     struct tcb *next;
     struct tcb *prev;
@@ -65,6 +66,16 @@ struct semaphore {
     tcb_t *waiting_head;
 };
 
+struct message_queue {
+    uint8_t *storage;
+    uint32_t message_size;
+    uint32_t capacity;
+    uint32_t head;
+    uint32_t tail;
+    uint32_t count;
+    tcb_t *send_waiting_head;
+    tcb_t *receive_waiting_head;
+};
 
 typedef enum {
     SEM_OK = 0,
@@ -75,6 +86,24 @@ typedef enum {
     SEM_ERR_FULL = -5
 } semaphore_result_t;
 
+typedef enum {
+    QUEUE_OK = 0,
+    QUEUE_ERR_NULL = -1,
+    QUEUE_ERR_CONFIG = -2,
+    QUEUE_ERR_STORAGE = -3,
+    QUEUE_ERR_FULL = -4,
+    QUEUE_ERR_EMPTY = -5,
+    QUEUE_ERR_CONTEXT = -6,
+    QUEUE_ERR_STATE = -7
+} queue_result_t;
+
+// Message queue functions
+int queue_init(queue_t *q, void *storage, uint32_t size, uint32_t capacity, uint32_t message_size);
+int queue_try_send(queue_t *q, const void *message);
+int queue_try_receive(queue_t *q, void *message);
+
+
+// Semaphore functions
 int semaphore_init(sem_t *s, uint32_t initial_count, uint32_t max_count);
 int semaphore_take(sem_t *s);
 int semaphore_give(sem_t *s);
