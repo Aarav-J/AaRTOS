@@ -66,6 +66,9 @@ OBJS		+= $(SHARED_SRC_DIR)/core/uart.o
 OBJS		+= $(SHARED_SRC_DIR)/core/ring-buffer.o
 OBJS		+= $(SHARED_SRC_DIR)/core/print.o
 OBJS		+= $(SHARED_SRC_DIR)/core/kernel.o
+OBJS		+= $(SHARED_SRC_DIR)/core/mutex.o
+OBJS		+= $(SHARED_SRC_DIR)/core/semaphore.o
+OBJS		+= $(SHARED_SRC_DIR)/core/queue.o
 OBJS		+= $(SHARED_SRC_DIR)/core/context_switch.o
 
 ###############################################################################

@@ -6,6 +6,9 @@
 #include "core/uart.h"
 #include "core/print.h"
 #include "core/kernel.h"
+#include "core/mutex.h"
+#include "core/semaphore.h"
+#include "core/queue.h"
 
 
 #define BOOTLOADER_SIZE (0x8000U)

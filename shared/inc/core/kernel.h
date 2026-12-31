@@ -53,67 +53,6 @@ typedef struct tcb { // task control block
     char name[12];
 } tcb_t;
 
-struct mutex {
-    tcb_t *owner;
-    tcb_t *waiting_head;
-    mutex_t *held_next;
-    volatile bool locked;
-};
-
-struct semaphore {
-    uint32_t current_count;
-    uint32_t max_count;
-    tcb_t *waiting_head;
-};
-
-struct message_queue {
-    uint8_t *storage;
-    uint32_t message_size;
-    uint32_t capacity;
-    uint32_t head;
-    uint32_t tail;
-    uint32_t count;
-    tcb_t *send_waiting_head;
-    tcb_t *receive_waiting_head;
-};
-
-typedef enum {
-    SEM_OK = 0,
-    SEM_ERR_NULL = -1,
-    SEM_ERR_CONFIG = -2,
-    SEM_ERR_CONTEXT = -3,
-    SEM_ERR_STATE = -4,
-    SEM_ERR_FULL = -5
-} semaphore_result_t;
-
-typedef enum {
-    QUEUE_OK = 0,
-    QUEUE_ERR_NULL = -1,
-    QUEUE_ERR_CONFIG = -2,
-    QUEUE_ERR_STORAGE = -3,
-    QUEUE_ERR_FULL = -4,
-    QUEUE_ERR_EMPTY = -5,
-    QUEUE_ERR_CONTEXT = -6,
-    QUEUE_ERR_STATE = -7
-} queue_result_t;
-
-// Message queue functions
-int queue_init(queue_t *q, void *storage, uint32_t size, uint32_t capacity, uint32_t message_size);
-int queue_try_send(queue_t *q, const void *message);
-int queue_try_receive(queue_t *q, void *message);
-int queue_send(queue_t *q, const void *message);
-int queue_receive(queue_t *q, void *message);
-
-
-// Semaphore functions
-int semaphore_init(sem_t *s, uint32_t initial_count, uint32_t max_count);
-int semaphore_take(sem_t *s);
-int semaphore_give(sem_t *s);
-
-// Mutex functions
-#define MUTEX_INIT { .locked = false }
-void mutex_lock(mutex_t *m);
-void mutex_unlock(mutex_t *m);
 
 // Kernel functions
 void        os_kernel_init(void);
