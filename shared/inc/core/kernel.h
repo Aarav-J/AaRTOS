@@ -101,6 +101,8 @@ typedef enum {
 int queue_init(queue_t *q, void *storage, uint32_t size, uint32_t capacity, uint32_t message_size);
 int queue_try_send(queue_t *q, const void *message);
 int queue_try_receive(queue_t *q, void *message);
+int queue_send(queue_t *q, const void *message);
+int queue_receive(queue_t *q, void *message);
 
 
 // Semaphore functions
